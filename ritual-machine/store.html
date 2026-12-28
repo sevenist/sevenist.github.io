@@ -9,6 +9,10 @@ a{color:inherit}h1,h2,legend{font-family:Syne,Figtree,sans-serif;font-weight:700
 nav .in{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding:18px 0}nav b{font:700 18px Syne;margin-right:auto}nav b a{text-decoration:none}nav a{padding:10px 0;text-decoration:none}nav a:hover{text-decoration:underline}
 .shop{display:grid;grid-template-columns:1.45fr 1fr;gap:clamp(28px,4vw,64px);align-items:start;padding:20px 0 90px}
 .stage{position:sticky;top:20px}.stage canvas,.stage img.big{display:block;width:100%;aspect-ratio:1.35;object-fit:contain}.stage canvas{cursor:grab}.stage canvas:active{cursor:grabbing}.stage canvas:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.view{position:relative;overflow:hidden;border-radius:14px;background:url("store/placeholder.webp") center/cover}.view canvas{border-radius:inherit;opacity:0;transition:opacity .6s}.view.ready canvas{opacity:1}
+.stage #ph[src*=render]{border-radius:14px;object-fit:cover}
+.load{position:absolute;inset:0;pointer-events:none;transition:opacity .4s}.ready .load{opacity:0;visibility:hidden;transition:opacity .4s,visibility 0s .4s}.load i{position:absolute;left:50%;top:50%;width:1em;height:1em;margin:-.5em;font:700 22px/1 Syne,Figtree,sans-serif;text-align:center;color:#fff;transform:rotate(calc(var(--i)*30deg)) translateY(-38px);opacity:.15;animation:seven 1.2s linear infinite;animation-delay:calc(var(--i)*.1s - 1.2s)}.ready .load i{animation:none}
+@keyframes seven{0%{opacity:1}80%,to{opacity:.15}}@media(prefers-reduced-motion:reduce){.load i{animation:none;opacity:.6}}
 .note{color:var(--mut);font-size:15px;min-height:3.1em;margin-top:8px}
 .views{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.views button{font:600 15px/1 Figtree,sans-serif;color:var(--ink);background:none;border:1px solid var(--line);border-radius:10px;padding:14px 16px;cursor:pointer}.views button[aria-pressed=true]{background:var(--ink);color:#000;border-color:var(--ink)}
 h1{font-size:clamp(36px,4.4vw,54px);margin-bottom:12px}.lead{color:var(--mut)}
@@ -27,7 +31,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px}
 </style></head><body>
 <nav><div class="in"><b><a href="./">Ritual Machine</a></b><a href="./">About the machine</a></div></nav>
 <main class="in shop">
-<div class="stage"><canvas id="cv" tabindex="0" role="img" aria-label="The Ritual Machine in 3D, in the chosen colours. The left and right arrow keys turn it."></canvas><img class="big" id="ph" alt="" hidden><div class="views" id="views"></div><p class="note" id="note"></p></div>
+<div class="stage"><div class="view" id="v"><canvas id="cv" tabindex="0" role="img" aria-label="The Ritual Machine in 3D, in the chosen colours. The left and right arrow keys turn it."></canvas><div class="load" id="load" role="status" aria-label="The 3D view is loading"></div></div><img class="big" id="ph" alt="" hidden><div class="views" id="views"></div><p class="note" id="note"></p></div>
 <form id="f" onsubmit="return false"><h1>Ritual Machine</h1><p class="lead">An open modular synth and a sampler in one small box, as a kit to solder or ready to play.</p>
 <fieldset><legend>Version</legend><div class="kinds"><label class="card"><input type="radio" name="kind" value="kit"><b>Kit</b><ul><li>Circuit board with the small surface-mount parts already soldered</li><li>Through-hole parts to solder by hand</li><li>STEP files of the enclosure and buttons, to prepare and print yourself</li></ul></label><label class="card"><input type="radio" name="kind" value="full"><b>Full build</b><ul><li>Assembled, ready to play</li><li>Enclosure and buttons printed in the colours you choose</li></ul></label></div></fieldset>
 <p class="lead" id="own" style="margin-top:22px" hidden>The STEP files are the plain shapes, without surface patterns. Slicing and print settings are up to you, and the colours below are only a preview to plan your print.</p>
@@ -36,7 +40,6 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <fieldset><legend>Button theme</legend><p class="lead" style="margin:-6px 0 14px;font-size:16px">The play, power and three round buttons. The keycaps are clear and let the lights through.</p><div class="th" id="theme"></div></fieldset>
 <div class="sum"><h2 style="font-size:20px">Your machine</h2><dl id="sum"></dl><span class="order">Order <i>coming soon</i></span></div>
 </form></main>
-<script src="store/viewer.js"></script>
 <script>{
 const $=i=>document.getElementById(i),f=$('f');
 // c colour, t how much light goes through, d how fast it darkens inside (mm), m marble speckles
@@ -49,13 +52,17 @@ for(const [k,o,d] of [['top',COL,'smoke'],['bot',COL,'black'],['theme',TH,'warm'
 for(const k of ['top','bot'])$(k).innerHTML=Object.entries(COL).map(([v,o])=>`<label class="${o.t?'t':o.m?'m':''}" style="--c:${o.c}" title="${o.n}"><input type="radio" name="${k}" value="${v}" aria-label="${o.n}"></label>`).join('');
 $('theme').innerHTML=Object.entries(TH).map(([v,o])=>`<label class="card"><input type="radio" name="theme" value="${v}"><i><s style="--c:${o.a}"></s><s style="--c:${o.b}"></s><s style="--c:${o.c}"></s></i>${o.n}</label>`).join('');
 for(const k in s)if(f.elements[k])f.elements[k].value=s[k];
-let V=null;try{V=RitualViewer($('cv'))}catch(e){console.warn(e)}
+// The 3D view is fetched when its place is on screen. Until its first picture there is a blurred one, with a ring of sevens over it.
+let V=null,no=false,asked=false;$('load').innerHTML=Array.from({length:12},(_,i)=>`<i aria-hidden="true" style="--i:${i}">7</i>`).join('');
+const load=()=>{if(asked)return;asked=true;const e=document.createElement('script');e.src='store/viewer.js';e.onerror=()=>{no=true;all(true)};
+ e.onload=()=>{try{V=RitualViewer($('cv'))}catch(e){console.warn(e);no=true}all(true);if(!V)return;dispatchEvent(new Event('viewer'));requestAnimationFrame(()=>requestAnimationFrame(()=>{$('v').classList.add('ready');$('load').removeAttribute('role')}))};document.body.append(e)};
+new IntersectionObserver((e,o)=>{if(e.at(-1).isIntersecting){o.disconnect();load()}}).observe($('v'));
 let view=VIEW[s.kind][0][0];
-const show=turn=>{const vs=VIEW[s.kind],v=vs.find(x=>x[0]===view)||vs[0];view=v[0];const pic=v[2]||(V?'':'img/render.jpg');
- $('views').innerHTML=vs.map(x=>`<button type="button" data-v="${x[0]}" aria-pressed="${x[0]===view}">${x[1]}</button>`).join('')+(pic?'':`<button type="button" data-lamp>${V.playing?'Pause':'Play'} the lights</button>`);
- $('cv').style.display=pic?'none':'';$('ph').hidden=!pic;$('ph').style.display=pic?'':'none';if(pic){$('ph').src=pic;$('ph').alt=v[3]||'The Ritual Machine'}
- if(!pic&&turn)V.view(view==='rear'?'back':view);
- $('note').textContent=v[3]||(V?'Drag to turn it. Colours on a screen are a guide; the print will look a little different.':'This browser cannot show the 3D view, so this is a still picture.')};
+const show=turn=>{const vs=VIEW[s.kind],v=vs.find(x=>x[0]===view)||vs[0];view=v[0];const pic=v[2]||(no?'store/render.jpg':'');
+ $('views').innerHTML=vs.map(x=>`<button type="button" data-v="${x[0]}" aria-pressed="${x[0]===view}">${x[1]}</button>`).join('')+(pic||!V?'':`<button type="button" data-lamp>${V.playing?'Pause':'Play'} the lights</button>`);
+ $('v').style.display=pic?'none':'';$('ph').hidden=!pic;$('ph').style.display=pic?'':'none';if(pic){$('ph').src=pic;$('ph').alt=v[3]||'The Ritual Machine'}
+ if(!pic&&turn)V?.view(view==='rear'?'back':view);
+ $('note').textContent=v[3]||(!no?'Drag to turn it. Colours on a screen are a guide; the print will look a little different.':'This browser cannot show the 3D view, so this is a still picture.')};
 const all=turn=>{const kit=s.kind==='kit';$('own').hidden=!kit;$('n-top').textContent=COL[s.top].n;$('n-bot').textContent=COL[s.bot].n;
  $('sum').innerHTML=[['Version',kit?'Kit':'Full build'],...(kit?[['Enclosure','STEP files, printed by you']]:[['Top shell',COL[s.top].n],['Bottom shell',COL[s.bot].n],['Buttons',TH[s.theme].n]]),['Price','To be set']].map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');
  const t=TH[s.theme];V?.paint({top:COL[s.top],bot:COL[s.bot],a:{c:t.a},b:{c:t.b},c:{c:t.c},play:{c:t.b},power:{c:t.c}});show(turn)};
